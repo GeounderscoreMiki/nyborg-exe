@@ -23,7 +23,7 @@ Fremskridt gemmes i browserens `localStorage` under den særskilte nøgle `nybor
 
 ## Terminalkommandoer
 
-Skriv `help` i den fælles terminal for at se systemkommandoer. `start` starter eller fortsætter missionen; `mission 1` til `mission 5`, `next` og `back` navigerer til tilgængelige lag. `hint` viser næste hint, `unlock <svar>` indsender adgangskoder, og `gps` henter koordinater efter alle fem lag er gennemført. Easter eggs indtastes også i den samme terminal, men deres kommandoer vises ikke af `help`. GPS Failure-easter-egget aktiveres med `satellite`; ældre fund gemmes og migreres automatisk. `clear` rydder kun terminalens synlige historik.
+Skriv `help` i den fælles terminal for at se systemkommandoer. `start` starter eller fortsætter missionen; `mission 1` til `mission 5`, `next` og `back` navigerer til tilgængelige lag. `hint` viser næste hint, `unlock <svar>` indsender adgangskoder, og `gps` henter koordinater efter alle fem lag er gennemført. `reset` starter en bekræftet fuld nulstilling; svar `YES` for at nulstille alt eller `NO` for at beholde fremskridtene. De individuelle `RESET THIS TASK`-knapper nulstiller kun den pågældende opgave. Easter eggs indtastes også i den samme terminal, men deres kommandoer vises ikke af `help`. GPS Failure-easter-egget aktiveres med `satellite`; ældre fund gemmes og migreres automatisk. `clear` rydder kun terminalens synlige historik.
 
 ## Filer
 

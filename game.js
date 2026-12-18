@@ -19,6 +19,8 @@ let notice = "";
 let audioContext;
 let booting = false;
 let skipBootRequested = false;
+let resetConfirmationPending = false;
+let missionStarting = false;
 
 function randomInt(max) {
   if (window.crypto?.getRandomValues) {
@@ -317,7 +319,7 @@ function renderNav() {
     const done = state.completed.includes(index);
     const locked = !canOpen(index);
     const current = state.current === index;
-    return `<button type="button" class="${done ? "done" : ""} ${locked ? "locked" : ""}" data-task="${index}" ${locked ? "disabled" : ""} ${current ? 'aria-current="step"' : ""}>
+    return `<button type="button" class="${done ? "done" : ""} ${locked || !state.started ? "locked" : ""}" data-task="${index}" ${locked || !state.started ? "disabled" : ""} ${current ? 'aria-current="step"' : ""}>
       <span class="nav-title">${String(index + 1).padStart(2, "0")} ${puzzle.title.split("— ")[1]}</span>
       <span class="nav-state">${done ? "ACCESS GRANTED" : locked ? "LOCKED" : current ? "IN PROGRESS" : "AVAILABLE"}</span>
     </button>`;
@@ -829,8 +831,7 @@ function helpText() {
     "  UNLOCK <code> Submit an answer to the current layer",
     "  GPS           Recover coordinates after all five layers",
     "  CLEAR / CLS   Clear terminal history only",
-    "  RESET         Reset this task after confirmation",
-    "  FULLRESET     Reset all local progress after confirmation",
+    "  RESET         Reset all local progress after confirmation",
     "  SOUND         Toggle terminal sound",
     "  ABOUT         Show system information",
     "  REBOOT        Replay startup without losing progress",
@@ -864,15 +865,6 @@ function navigateToTask(index) {
   render();
   appendTerminalLine(`OPENING SECURITY LAYER ${String(index + 1).padStart(2, "0")}.`, "success");
   return true;
-}
-
-function resetCurrentTaskWithConfirmation() {
-  if (!window.confirm(`Reset the current task (${state.current + 1}) and its hints? Other progress will be kept.`)) {
-    appendTerminalLine("TASK RESET CANCELLED.", "warning");
-    return;
-  }
-  resetTask(state.current);
-  appendTerminalLine(`SECURITY LAYER ${state.current + 1} RESET. OTHER PROGRESS KEPT.`, "success");
 }
 
 function submitTerminalGuess(value) {
@@ -932,11 +924,24 @@ async function runGpsCommand() {
 
 function executeCommand(command) {
   const trimmed = command.trim();
-  if (!trimmed || booting) return;
+  if (!trimmed || booting || missionStarting) return;
   const normalized = trimmed.toLowerCase();
   const output = $("#commandOutput");
   appendTerminalLine(`root@nyborg:~$ ${trimmed}`, "command");
   beep(540, 0.035);
+
+  if (resetConfirmationPending) {
+    if (normalized === "yes") {
+      resetConfirmationPending = false;
+      fullReset();
+    } else if (normalized === "no") {
+      resetConfirmationPending = false;
+      appendTerminalLine("FULL SYSTEM RESET CANCELLED. ALL PROGRESS IS INTACT.", "success");
+    } else {
+      appendTerminalLine("TYPE YES TO CONFIRM THE FULL SYSTEM RESET OR NO TO CANCEL.", "warning");
+    }
+    return;
+  }
 
   const egg = Object.hasOwn(EASTER_EGGS, normalized) ? EASTER_EGGS[normalized] : null;
   if (egg) {
@@ -963,14 +968,7 @@ function executeCommand(command) {
       helpText().forEach((line) => appendTerminalLine(line));
       break;
     case "start":
-      {
-        const nextIncomplete = PUZZLES.findIndex((_, index) => !state.completed.includes(index));
-        if (nextIncomplete >= 0) state.current = nextIncomplete;
-      }
-      state.started = true;
-      saveState();
-      render();
-      appendTerminalLine(`MISSION ${state.completed.length === 5 ? "COMPLETE" : "READY"} · SECURITY LAYER ${state.current + 1}`, "success");
+      startMission();
       break;
     case "status":
       missionStatusText().forEach((line) => appendTerminalLine(line, "success"));
@@ -1015,10 +1013,7 @@ function executeCommand(command) {
       appendTerminalLine("TERMINAL HISTORY CLEARED. PLAYER PROGRESS IS UNCHANGED.", "dim");
       break;
     case "reset":
-      resetCurrentTaskWithConfirmation();
-      break;
-    case "fullreset":
-      fullReset();
+      requestFullReset();
       break;
     case "sound":
       state.sound = !state.sound;
@@ -1067,14 +1062,50 @@ async function copyText(value, label) {
   }
 }
 
+function requestFullReset() {
+  resetConfirmationPending = true;
+  appendTerminalLine("[WARNING] FULL SYSTEM RESET REQUESTED", "warning");
+  appendTerminalLine("All mission progress and discovered easter eggs will be deleted.", "warning");
+  appendTerminalLine("Type YES to confirm or NO to cancel.", "warning");
+}
+
 function fullReset() {
-  if (!window.confirm("FULL RESET? This permanently removes all NYBORG.EXE progress, hints, and easter eggs from this browser.")) return;
   state = freshState();
-  notice = "SYSTEM REINITIALIZED";
+  notice = "";
   saveState();
   $("#commandOutput").replaceChildren();
   render();
-  appendTerminalLine("ALL LOCAL PROGRESS RESET. TYPE START TO BEGIN AGAIN.", "warning");
+  appendTerminalLine("FULL SYSTEM RESET CONFIRMED.", "warning");
+  runBootSequence();
+}
+
+async function startMission() {
+  if (missionStarting) return;
+  const nextIncomplete = PUZZLES.findIndex((_, index) => !state.completed.includes(index));
+  if (nextIncomplete >= 0) state.current = nextIncomplete;
+  state.started = true;
+  saveState();
+  missionStarting = true;
+  const input = $("#commandInput");
+  const submit = $("#commandForm").querySelector("button[type='submit']");
+  input.disabled = true;
+  submit.disabled = true;
+  const sequence = [
+    ["[OK] MISSION INITIALIZED", "success"],
+    ["Establishing secure connection...", ""],
+    ["Loading security layer...", ""],
+    ["ACCESS GRANTED", "success"]
+  ];
+  const reducedMotion = state.noMotion || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  for (const [line, tone] of sequence) {
+    appendTerminalLine(line, tone);
+    if (!reducedMotion) await sleep(220);
+  }
+  render();
+  missionStarting = false;
+  input.disabled = false;
+  submit.disabled = false;
+  input.focus();
 }
 
 function sleep(milliseconds) {
@@ -1135,7 +1166,7 @@ document.addEventListener("keydown", (event) => {
 
 navEl.addEventListener("click", (event) => {
   const button = event.target.closest("[data-task]");
-  if (!button || button.disabled) return;
+  if (!button || button.disabled || !state.started) return;
   state.current = Number(button.dataset.task);
   state.started = true;
   notice = "";
@@ -1189,8 +1220,9 @@ puzzleEl.addEventListener("submit", (event) => {
 $("#commandForm").addEventListener("submit", (event) => {
   event.preventDefault();
   const input = $("#commandInput");
-  executeCommand(input.value);
-  if (!booting) input.value = "";
+  const command = input.value;
+  input.value = "";
+  executeCommand(command);
 });
 $("#soundToggle").addEventListener("click", () => {
   state.sound = !state.sound;
@@ -1202,7 +1234,6 @@ $("#motionToggle").addEventListener("click", () => {
   saveState();
   render();
 });
-$("#resetAll").addEventListener("click", fullReset);
 $("#rewardPanel").addEventListener("click", (event) => {
   const button = event.target.closest("[data-action]");
   if (!button) return;
