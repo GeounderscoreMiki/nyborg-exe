@@ -17,7 +17,7 @@ export const EASTER_EGGS = Object.freeze({
   muggle: () => fixed("<p class=\"alert-flash\">WARNING!<br>MUGGLE DETECTED!<br>ACT NATURAL...</p>"),
   "42": () => fixed("<p>THE ANSWER TO LIFE,<br>THE UNIVERSE<br>AND GEOCACHING.</p>"),
   selfdestruct: () => fixed("<p class=\"warning countdown\" aria-label=\"Countdown from five to zero\"><span>5</span><span>4</span><span>3</span><span>2</span><span>1</span><span>0</span></p><p class=\"confetti\">✦ · ✧ · ✦ · ✧ · ✦</p><p>SELF DESTRUCT ABORTED<br>YOU SURVIVED!</p>"),
-  gps: () => fixed("<p>SEARCHING FOR SATELLITES...<br>GPS SIGNAL ACQUIRED<br>LOCATION: GREENLAND<br>WRONG COUNTRY, HACKER!</p><p class=\"flag\">🇬🇱</p>"),
+  satellite: () => fixed("<p>SEARCHING FOR SATELLITES...<br>GPS SIGNAL ACQUIRED<br>LOCATION: GREENLAND<br>WRONG COUNTRY, HACKER!</p><p class=\"flag\">🇬🇱</p>"),
   geomiki: (developer) => fixed(`<p>SECRET DEVELOPER PROFILE<br>NAME: ${escapeHtml(developer)}<br>OCCUPATION: CHEF<br>MISSION: FIND ALL GEOCACHES<br>HAPPY CACHING!</p>`)
 });
 

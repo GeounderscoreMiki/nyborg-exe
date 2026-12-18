@@ -212,7 +212,9 @@ function loadState() {
       hints: Array.isArray(parsed.hints) && parsed.hints.length === 5
         ? parsed.hints.map((n) => Number.isInteger(n) ? Math.min(3, Math.max(0, n)) : 0)
         : initial.hints,
-      eggs: Array.isArray(parsed.eggs) ? [...new Set(parsed.eggs.filter((egg) => EASTER_COMMANDS.includes(egg)))] : [],
+      eggs: Array.isArray(parsed.eggs)
+        ? [...new Set(parsed.eggs.map((egg) => egg === "gps" ? "satellite" : egg).filter((egg) => EASTER_COMMANDS.includes(egg)))]
+        : [],
       sound: typeof parsed.sound === "boolean" ? parsed.sound : true,
       noMotion: typeof parsed.noMotion === "boolean" ? parsed.noMotion : false,
       travelBugDiscovered: parsed.travelBugDiscovered === true
@@ -221,6 +223,13 @@ function loadState() {
     if (isValidMatrix(parsed.matrix)) state.matrix = parsed.matrix;
     if (isValidMastermind(parsed.mastermind)) state.mastermind = parsed.mastermind;
     if (!state.completed.includes(state.current) && state.current > 0 && !state.completed.includes(state.current - 1)) state.current = 0;
+    if (Array.isArray(parsed.eggs) && parsed.eggs.includes("gps")) {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch (error) {
+        console.warn("Could not persist the GPS easter egg command migration.", error);
+      }
+    }
     return state;
   } catch (error) {
     console.warn("NYBORG.EXE local progress was missing or damaged; starting safely.", error);
@@ -600,9 +609,7 @@ function renderMastermind() {
 function renderFinalReward() {
   const finalPanel = $("#mainReward");
   finalPanel.hidden = false;
-  finalPanel.innerHTML = `<h2>SYSTEM UNLOCKED</h2><p class="success">ALL SECURITY LAYERS DEACTIVATED<br>COORDINATES RECOVERED<br>MISSION COMPLETE</p>
-    <p id="coordinates" class="reward-code"></p><button type="button" data-action="copy-coordinates">COPY COORDINATES</button>`;
-  $("#coordinates").textContent = `${CONFIG.finalNorth} · ${CONFIG.finalEast}`;
+  finalPanel.innerHTML = `<h2>SYSTEM UNLOCKED</h2><p class="success">ALL SECURITY LAYERS DEACTIVATED<br>GPS MODULE AVAILABLE<br>RETURN TO TERMINAL</p>`;
 }
 
 function markComplete(index, message) {
@@ -625,7 +632,7 @@ function render() {
   $("#motionToggle").textContent = `FX:${state.noMotion ? "OFF" : "ON"}`;
   $("#motionToggle").setAttribute("aria-pressed", String(!state.noMotion));
   renderPuzzle();
-  if (state.completed.includes(4)) renderFinalReward();
+  if (state.completed.length === PUZZLES.length) renderFinalReward();
   else $("#mainReward").hidden = true;
   renderEggs();
 }
@@ -820,6 +827,7 @@ function helpText() {
     "  NEXT / BACK   Navigate between unlocked layers",
     "  HINT          Reveal the next hint for the current layer",
     "  UNLOCK <code> Submit an answer to the current layer",
+    "  GPS           Recover coordinates after all five layers",
     "  CLEAR / CLS   Clear terminal history only",
     "  RESET         Reset this task after confirmation",
     "  FULLRESET     Reset all local progress after confirmation",
@@ -880,6 +888,48 @@ function submitTerminalGuess(value) {
   appendTerminalLine(solved ? "MASTER OVERRIDE ACCEPTED." : "GUESS RECORDED. CHECK THE INDICATORS.", solved ? "success" : "warning");
 }
 
+let gpsSequenceRunning = false;
+async function runGpsCommand() {
+  if (state.completed.length !== PUZZLES.length) {
+    appendTerminalLine("[ERROR] ACCESS DENIED", "error");
+    appendTerminalLine("Security layers still active.", "error");
+    appendTerminalLine("GPS coordinates encrypted.", "warning");
+    appendTerminalLine("Complete all five security challenges.", "warning");
+    return;
+  }
+  if (gpsSequenceRunning) {
+    appendTerminalLine("GPS CONNECTION ALREADY IN PROGRESS.", "warning");
+    return;
+  }
+
+  gpsSequenceRunning = true;
+  const sequence = [
+    ["[OK] ACCESS GRANTED", "success"],
+    ["Connecting to satellites...", ""],
+    ["Establishing GPS connection...", ""],
+    ["Decrypting coordinates...", ""],
+    ["[OK] LOCATION RECOVERED", "success"]
+  ];
+  const reducedMotion = state.noMotion || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  for (const [line, tone] of sequence) {
+    appendTerminalLine(line, tone);
+    if (!reducedMotion) await sleep(350);
+  }
+
+  appendTerminalLine(`${CONFIG.finalNorth} · ${CONFIG.finalEast}`, "success");
+  const copyButton = document.createElement("button");
+  copyButton.type = "button";
+  copyButton.dataset.action = "copy-coordinates";
+  copyButton.className = "copy-button";
+  copyButton.textContent = "COPY COORDINATES";
+  $("#commandOutput").append(copyButton);
+  appendTerminalLine("MISSION COMPLETE", "success");
+  appendTerminalLine("HAPPY CACHING!", "success");
+  appendTerminalLine(`/${CONFIG.developer}`, "success");
+  $("#commandOutput").scrollTop = $("#commandOutput").scrollHeight;
+  gpsSequenceRunning = false;
+}
+
 function executeCommand(command) {
   const trimmed = command.trim();
   if (!trimmed || booting) return;
@@ -924,6 +974,9 @@ function executeCommand(command) {
       break;
     case "status":
       missionStatusText().forEach((line) => appendTerminalLine(line, "success"));
+      break;
+    case "gps":
+      runGpsCommand();
       break;
     case "mission":
     case "open":
@@ -1160,8 +1213,15 @@ $("#rewardPanel").addEventListener("click", (event) => {
     renderEggs();
   }
 });
-$("#mainReward").addEventListener("click", (event) => {
-  if (event.target.closest("[data-action='copy-coordinates']")) copyText(`${CONFIG.finalNorth} ${CONFIG.finalEast}`, "COORDINATES");
+$("#commandOutput").addEventListener("click", async (event) => {
+  if (!event.target.closest("[data-action='copy-coordinates']")) return;
+  try {
+    await navigator.clipboard.writeText(`${CONFIG.finalNorth} ${CONFIG.finalEast}`);
+    appendTerminalLine("COORDINATES COPIED TO CLIPBOARD.", "success");
+  } catch (error) {
+    console.error("Could not copy coordinates.", error);
+    appendTerminalLine("ERROR: COULD NOT COPY COORDINATES — CHECK BROWSER PERMISSIONS.", "error");
+  }
 });
 
 render();
