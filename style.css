@@ -232,6 +232,20 @@ p { line-height: 1.5; }
 @keyframes crawl { to { transform: translateX(calc(100vw + 5em)) rotate(25deg); } }
 .matrix-rain { color: var(--bright); letter-spacing: 3px; animation: rain 1s linear infinite alternate; }
 @keyframes rain { to { transform: translateY(4px); opacity: .5; } }
+.matrix-binary {
+  max-width: 100%;
+  margin: 8px 0 0;
+  overflow-wrap: normal;
+  white-space: pre-wrap;
+  word-break: normal;
+  color: var(--green);
+  font-family: "Courier New", Courier, monospace;
+  font-size: clamp(10px, 2.4vw, 13px);
+  line-height: 1.55;
+  letter-spacing: 0;
+  text-align: left;
+  user-select: text;
+}
 .coffee { display: inline-block; font-size: 2em; animation: steam 1s ease-in-out infinite alternate; }
 @keyframes steam { to { transform: translateY(-4px); } }
 .alert-flash { color: var(--red); animation: alert 1s steps(2) 3; }
