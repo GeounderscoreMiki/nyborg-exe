@@ -21,6 +21,10 @@ GitHub Pages er klientbaseret: oplysninger indlejret i `config.js` kan læses af
 
 Fremskridt gemmes i browserens `localStorage` under den særskilte nøgle `nyborg-exe-system-lockdown-v1`. Opgaver, hints, netværk, matrix, kodeforsøg, easter eggs, lyd og belønningsstatus bevares ved genindlæsning. **FULL RESET** kræver bekræftelse og sletter NYBORG.EXE-data i den aktuelle browser. Browserens private tilstand, oprydning eller en anden enhed kan gøre lokal lagring utilgængelig.
 
+## Terminalkommandoer
+
+Skriv `help` i den fælles terminal for at se systemkommandoer. `start` starter eller fortsætter missionen; `mission 1` til `mission 5`, `next` og `back` navigerer til tilgængelige lag. `hint` viser næste hint, og `unlock <svar>` indsender adgangskoder. Easter eggs indtastes også i den samme terminal, men deres kommandoer vises ikke af `help`. `clear` rydder kun terminalens synlige historik.
+
 ## Filer
 
 - `index.html`, `style.css`, `game.js`: spillets grænseflade og logik.

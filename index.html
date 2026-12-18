@@ -12,10 +12,6 @@
 <body>
   <div class="machine">
     <main class="screen" aria-label="NYBORG.EXE system terminal">
-      <section id="boot" class="boot" aria-live="polite">
-        <div id="bootText"></div>
-        <button id="skipBoot" type="button">SKIP BOOT</button>
-      </section>
       <div class="display">
         <header class="topbar">
           <div class="brand-block">
@@ -48,20 +44,23 @@
             </section>
             <section id="mainReward" class="main-reward" hidden></section>
             <section class="command-panel" aria-labelledby="commandHeading">
-              <h2 id="commandHeading">COMMAND TERMINAL</h2>
-              <div id="commandOutput" class="command-output" role="log" aria-live="polite">
-                <div class="dim">root@nyborg:~$ awaiting command...</div>
+              <div class="terminal-heading">
+                <h2 id="commandHeading">SYSTEM TERMINAL</h2>
+                <button id="skipBoot" type="button" class="skip-boot" hidden>SKIP BOOT</button>
+              </div>
+              <div id="commandOutput" class="command-output" role="log" aria-live="polite" aria-relevant="additions text">
               </div>
               <form id="commandForm" class="command-form">
                 <label for="commandInput" class="shell-prompt">root@nyborg:~$</label>
                 <input id="commandInput" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="Terminal command">
-                <button type="submit">EXECUTE COMMAND</button>
+                <button type="submit">EXECUTE</button>
               </form>
             </section>
           </aside>
         </div>
         <footer class="footer">
           <span id="missionStatus">SECURITY LAYERS: 0/5</span>
+          <span id="eggStatus">EASTER EGGS: 0/15</span>
           <span id="saveStatus">PROGRESS SAVED LOCALLY</span>
           <span id="credit" class="credit">Created by Geo_Miki 🇬🇱</span>
         </footer>

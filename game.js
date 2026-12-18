@@ -17,6 +17,8 @@ const navEl = $("#missionNav");
 const noticeEl = $("#notice");
 let notice = "";
 let audioContext;
+let booting = false;
+let skipBootRequested = false;
 
 function randomInt(max) {
   if (window.crypto?.getRandomValues) {
@@ -183,6 +185,7 @@ function freshState() {
   return {
     completed: [],
     current: 0,
+    started: false,
     hints: [0, 0, 0, 0, 0],
     eggs: [],
     sound: true,
@@ -205,6 +208,7 @@ function loadState() {
       ...initial,
       completed: Array.isArray(parsed.completed) ? parsed.completed.filter((n) => Number.isInteger(n) && n >= 0 && n < 5) : [],
       current: Number.isInteger(parsed.current) && parsed.current >= 0 && parsed.current < 5 ? parsed.current : 0,
+      started: typeof parsed.started === "boolean" ? parsed.started : (Array.isArray(parsed.completed) && parsed.completed.length > 0),
       hints: Array.isArray(parsed.hints) && parsed.hints.length === 5
         ? parsed.hints.map((n) => Number.isInteger(n) ? Math.min(3, Math.max(0, n)) : 0)
         : initial.hints,
@@ -342,6 +346,11 @@ function actionMarkup(index) {
 function renderPuzzle() {
   noticeEl.textContent = notice;
   noticeEl.className = `notice ${notice.startsWith("ERROR") ? "error" : "success"}`;
+  if (!state.started) {
+    renderHome();
+    renderNav();
+    return;
+  }
   switch (state.current) {
     case 0: renderCorruptedFile(); break;
     case 1: renderTransmission(); break;
@@ -350,6 +359,15 @@ function renderPuzzle() {
     case 4: renderMastermind(); break;
   }
   renderNav();
+}
+
+function renderHome() {
+  const completed = state.completed.length;
+  puzzleEl.innerHTML = `<div class="eyebrow">SYSTEM ONLINE · ${completed}/5 SECURITY LAYERS RECOVERED</div>
+    <h1>${CONFIG.projectName} — ${CONFIG.subtitle}</h1>
+    <p>Five security layers protect the recovered geocache data. There is no time limit and no limit on attempts.</p>
+    <p class="success">Type <code>start</code> in the system terminal to begin or resume your mission.</p>
+    <p class="dim">Use <code>help</code> to view system commands. The separate Secret Archive can be explored at any time.</p>`;
 }
 
 function renderCorruptedFile() {
@@ -538,25 +556,46 @@ function render() {
   renderEggs();
 }
 
-function revealHint() {
-  const used = state.hints[state.current];
-  if (used < 3) {
-    state.hints[state.current] += 1;
-    saveState();
-    beep(460, 0.05);
-    render();
+function hintText(index, hintIndex) {
+  if (index === 2 && hintIndex === 1) {
+    const distance = networkShortestToCore();
+    return `${PUZZLES[index].hints[hintIndex]} ${Object.entries(distance).map(([node, cost]) => `${node}: ${cost}`).join(" · ")}`;
   }
+  if (index === 2 && hintIndex === 2) {
+    return "Fem forbindelser, der ikke indgår i løsningsruten, er markeret med røde, stiplede linjer.";
+  }
+  if (index === 4 && hintIndex === 2) {
+    const code = state.mastermind.code;
+    return `Systemet har genskabt en del af adgangskoden: ${code[1]} _ _ ${code[4]}`;
+  }
+  return PUZZLES[index].hints[hintIndex];
+}
+
+function revealHint() {
+  const index = state.current;
+  const used = state.hints[index];
+  if (used >= 3) return `ALL THREE HINTS ALREADY REVEALED FOR LAYER ${index + 1}.`;
+  state.hints[index] += 1;
+  saveState();
+  beep(460, 0.05);
+  render();
+  return `HINT ${used + 1}/3: ${hintText(index, used)}`;
 }
 
 function checkAnswer(value) {
   const answer = value.trim().toUpperCase();
   if (state.current === 0 && answer === "ACCESS") {
+    state.started = true;
     markComplete(0, "ACCESS GRANTED");
+    return true;
   } else if (state.current === 1 && answer === "DECRYPT") {
+    state.started = true;
     markComplete(1, "TRANSMISSION DECRYPTED");
+    return true;
   } else {
     setNotice("ERROR: ACCESS DENIED — TRY AGAIN", "error");
     beep(170, 0.1);
+    return false;
   }
 }
 
@@ -657,6 +696,7 @@ function resetTask(index) {
 function renderEggs() {
   const found = new Set(state.eggs);
   $("#eggCount").textContent = `EASTER EGGS DISCOVERED: ${found.size}/15`;
+  $("#eggStatus").textContent = `EASTER EGGS: ${found.size}/15`;
   $("#eggProgress").style.width = `${(found.size / 15) * 100}%`;
   $(".progress-track").setAttribute("aria-valuenow", String(found.size));
   $("#eggIcons").innerHTML = EASTER_COMMANDS.map((command) =>
@@ -679,29 +719,214 @@ function renderEggs() {
   }
 }
 
-const COMMAND_MESSAGES = {
-  unknown: "<p class=\"error\">UNKNOWN COMMAND</p>"
-};
+function appendTerminalLine(text, tone = "") {
+  const line = document.createElement("div");
+  line.className = `line${tone ? ` terminal-${tone}` : ""}`;
+  line.textContent = text;
+  $("#commandOutput").append(line);
+  $("#commandOutput").scrollTop = $("#commandOutput").scrollHeight;
+  return line;
+}
 
-function executeCommand(command) {
-  const normalized = command.trim().toLowerCase();
-  if (!normalized) return;
-  const effect = Object.hasOwn(EASTER_EGGS, normalized) ? EASTER_EGGS[normalized] : null;
-  const output = $("#commandOutput");
-  if (!effect) {
-    output.innerHTML = `${COMMAND_MESSAGES.unknown}`;
-    beep(180, 0.06);
+function appendTerminalHtml(html, className = "") {
+  const line = document.createElement("div");
+  line.className = `effect ${className}`.trim();
+  line.innerHTML = html;
+  $("#commandOutput").append(line);
+  $("#commandOutput").scrollTop = $("#commandOutput").scrollHeight;
+}
+
+function helpText() {
+  return [
+    "AVAILABLE SYSTEM COMMANDS:",
+    "  HELP          Show this command list",
+    "  START         Start or resume the mission",
+    "  STATUS        Show security and archive progress",
+    "  MISSION <1-5> Open an unlocked security layer",
+    "  NEXT / BACK   Navigate between unlocked layers",
+    "  HINT          Reveal the next hint for the current layer",
+    "  UNLOCK <code> Submit an answer to the current layer",
+    "  CLEAR / CLS   Clear terminal history only",
+    "  RESET         Reset this task after confirmation",
+    "  FULLRESET     Reset all local progress after confirmation",
+    "  SOUND         Toggle terminal sound",
+    "  ABOUT         Show system information",
+    "  REBOOT        Replay startup without losing progress",
+    "  EXIT          Return to the main terminal"
+  ];
+}
+
+function missionStatusText() {
+  const currentName = PUZZLES[state.current].title.split("— ")[1];
+  return [
+    `SECURITY LAYERS: ${state.completed.length}/5`,
+    `EASTER EGGS: ${state.eggs.length}/15`,
+    `CURRENT LAYER: ${String(state.current + 1).padStart(2, "0")} — ${currentName}`,
+    `MISSION: ${state.completed.length === 5 ? "COMPLETE" : state.started ? "IN PROGRESS" : "READY"}`
+  ];
+}
+
+function navigateToTask(index) {
+  if (!Number.isInteger(index) || index < 0 || index >= PUZZLES.length) {
+    appendTerminalLine("USAGE: MISSION <1-5>", "warning");
+    return false;
+  }
+  if (!canOpen(index)) {
+    appendTerminalLine(`SECURITY LAYER ${index + 1} IS LOCKED. COMPLETE THE PREVIOUS LAYER FIRST.`, "error");
+    return false;
+  }
+  state.current = index;
+  state.started = true;
+  notice = "";
+  saveState();
+  render();
+  appendTerminalLine(`OPENING SECURITY LAYER ${String(index + 1).padStart(2, "0")}.`, "success");
+  return true;
+}
+
+function resetCurrentTaskWithConfirmation() {
+  if (!window.confirm(`Reset the current task (${state.current + 1}) and its hints? Other progress will be kept.`)) {
+    appendTerminalLine("TASK RESET CANCELLED.", "warning");
     return;
   }
-  const result = effect(CONFIG.developer);
-  output.innerHTML = `<div class="effect ${result.className}">${result.html}</div>`;
-  if (!state.eggs.includes(normalized)) {
-    state.eggs.push(normalized);
-    saveState();
-    renderEggs();
-    beep(760, 0.1);
-  } else {
-    beep(520, 0.06);
+  resetTask(state.current);
+  appendTerminalLine(`SECURITY LAYER ${state.current + 1} RESET. OTHER PROGRESS KEPT.`, "success");
+}
+
+function submitTerminalGuess(value) {
+  const guess = value.trim();
+  if (!/^\d{6}$/.test(guess)) {
+    appendTerminalLine("USAGE: ENTER A SIX-DIGIT GUESS.", "warning");
+    return;
+  }
+  state.mastermind.entry = guess.split("");
+  saveState();
+  const solved = guess === state.mastermind.code;
+  submitGuess();
+  appendTerminalLine(solved ? "MASTER OVERRIDE ACCEPTED." : "GUESS RECORDED. CHECK THE INDICATORS.", solved ? "success" : "warning");
+}
+
+function executeCommand(command) {
+  const trimmed = command.trim();
+  if (!trimmed || booting) return;
+  const normalized = trimmed.toLowerCase();
+  const output = $("#commandOutput");
+  appendTerminalLine(`root@nyborg:~$ ${trimmed}`, "command");
+  beep(540, 0.035);
+
+  const egg = Object.hasOwn(EASTER_EGGS, normalized) ? EASTER_EGGS[normalized] : null;
+  if (egg) {
+    const result = egg(CONFIG.developer);
+    appendTerminalHtml(result.html, result.className);
+    if (!state.eggs.includes(normalized)) {
+      state.eggs.push(normalized);
+      saveState();
+      renderEggs();
+      appendTerminalLine("[+] SECRET DISCOVERED", "success");
+      appendTerminalLine(`EASTER EGGS: ${state.eggs.length}/15`, "success");
+      beep(760, 0.1);
+    } else {
+      appendTerminalLine(`SECRET ALREADY RECORDED · EASTER EGGS: ${state.eggs.length}/15`, "dim");
+      beep(520, 0.06);
+    }
+    return;
+  }
+
+  const [word, ...rest] = normalized.split(/\s+/);
+  const argument = rest.join(" ");
+  switch (word) {
+    case "help":
+      helpText().forEach((line) => appendTerminalLine(line));
+      break;
+    case "start":
+      {
+        const nextIncomplete = PUZZLES.findIndex((_, index) => !state.completed.includes(index));
+        if (nextIncomplete >= 0) state.current = nextIncomplete;
+      }
+      state.started = true;
+      saveState();
+      render();
+      appendTerminalLine(`MISSION ${state.completed.length === 5 ? "COMPLETE" : "READY"} · SECURITY LAYER ${state.current + 1}`, "success");
+      break;
+    case "status":
+      missionStatusText().forEach((line) => appendTerminalLine(line, "success"));
+      break;
+    case "mission":
+    case "open":
+    case "goto":
+      navigateToTask(Number(argument) - 1);
+      break;
+    case "next":
+      navigateToTask(state.current + 1);
+      break;
+    case "back":
+      navigateToTask(state.current - 1);
+      break;
+    case "hint":
+      if (!state.started) {
+        state.started = true;
+        render();
+      }
+      state.started = true;
+      saveState();
+      appendTerminalLine(revealHint(), "warning");
+      break;
+    case "unlock":
+      if (!argument) appendTerminalLine("USAGE: UNLOCK <ANSWER>", "warning");
+      else if (state.current < 2) {
+        const accepted = checkAnswer(argument);
+        appendTerminalLine(accepted ? "ACCESS GRANTED." : "ACCESS DENIED — TRY AGAIN.", accepted ? "success" : "error");
+      } else if (state.current === 4) {
+        submitTerminalGuess(argument);
+      } else {
+        appendTerminalLine("THIS SECURITY LAYER USES ITS ON-SCREEN INTERFACE.", "warning");
+      }
+      break;
+    case "clear":
+    case "cls":
+      output.replaceChildren();
+      appendTerminalLine("TERMINAL HISTORY CLEARED. PLAYER PROGRESS IS UNCHANGED.", "dim");
+      break;
+    case "reset":
+      resetCurrentTaskWithConfirmation();
+      break;
+    case "fullreset":
+      fullReset();
+      break;
+    case "sound":
+      state.sound = !state.sound;
+      saveState();
+      render();
+      appendTerminalLine(`SOUND ${state.sound ? "ENABLED" : "DISABLED"}.`, "success");
+      if (state.sound) beep(640, 0.08);
+      break;
+    case "about":
+      appendTerminalLine(`${CONFIG.projectName} — ${CONFIG.subtitle}`);
+      appendTerminalLine(`SYSTEM DEVELOPER: ${CONFIG.developer}`);
+      appendTerminalLine("TWO INDEPENDENT MISSIONS · LOCAL PROGRESS STORAGE");
+      break;
+    case "reboot":
+      state.started = false;
+      saveState();
+      render();
+      runBootSequence();
+      break;
+    case "exit":
+      state.started = false;
+      saveState();
+      render();
+      appendTerminalLine("RETURNED TO MAIN TERMINAL. TYPE START TO RESUME.", "success");
+      break;
+    default:
+      if ((state.current === 0 || state.current === 1) && !normalized.includes(" ")) {
+        const accepted = checkAnswer(trimmed);
+        appendTerminalLine(accepted ? "ACCESS GRANTED." : "ACCESS DENIED — TRY AGAIN.", accepted ? "success" : "error");
+      } else if (state.current === 4 && /^\d{6}$/.test(trimmed)) {
+        submitTerminalGuess(trimmed);
+      } else {
+        appendTerminalLine("UNKNOWN COMMAND", "error");
+        beep(180, 0.06);
+      }
   }
 }
 
@@ -720,49 +945,72 @@ function fullReset() {
   state = freshState();
   notice = "SYSTEM REINITIALIZED";
   saveState();
-  $("#commandOutput").innerHTML = '<div class="dim">root@nyborg:~$ awaiting command...</div>';
+  $("#commandOutput").replaceChildren();
   render();
+  appendTerminalLine("ALL LOCAL PROGRESS RESET. TYPE START TO BEGIN AGAIN.", "warning");
 }
 
-function renderBoot() {
-  const boot = $("#boot");
-  const text = $("#bootText");
-  const lines = [
-    `${CONFIG.projectName} // ${CONFIG.subtitle}`,
-    "INITIALIZING SECURITY LAYERS...",
-    "LOADING CLASSIFIED GEOCACHE DATA...",
-    "FIVE BARRIERS DETECTED.",
-    "BONUS ARCHIVE: READY.",
-    "SYSTEM ONLINE."
-  ];
-  text.className = "boot-text";
-  let index = 0;
-  const timer = window.setInterval(() => {
-    if (index >= lines.length || boot.hidden) {
-      window.clearInterval(timer);
-      boot.classList.add("fade");
-      window.setTimeout(() => { boot.hidden = true; }, 350);
-      return;
-    }
-    text.innerHTML += `${lines[index]}<br>`;
-    index++;
-  }, 210);
-  $("#skipBoot").addEventListener("click", () => {
-    window.clearInterval(timer);
-    boot.hidden = true;
-  }, { once: true });
-  document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && !boot.hidden) {
-      window.clearInterval(timer);
-      boot.hidden = true;
-    }
-  }, { once: true });
+function sleep(milliseconds) {
+  return new Promise((resolve) => window.setTimeout(resolve, milliseconds));
 }
+
+async function runBootSequence() {
+  if (booting) return;
+  booting = true;
+  skipBootRequested = false;
+  const input = $("#commandInput");
+  const submit = $("#commandForm").querySelector("button[type='submit']");
+  const skip = $("#skipBoot");
+  input.disabled = true;
+  submit.disabled = true;
+  skip.hidden = false;
+  $("#commandOutput").replaceChildren();
+  const lines = [
+    { text: `${CONFIG.projectName} — ${CONFIG.subtitle}`, tone: "success" },
+    { text: "[OK] Initializing system...", tone: "success" },
+    { text: "[OK] Loading network protocols...", tone: "success" },
+    { text: "[OK] Establishing connection...", tone: "success" },
+    { text: "[WARNING] Security breach detected", tone: "warning" },
+    { text: "[LOCKED] Five security layers active", tone: "warning" },
+    { text: "" },
+    { text: "Type 'help' to display available commands.", tone: "dim" },
+    { text: "root@nyborg:~$", tone: "success" }
+  ];
+  const reducedMotion = state.noMotion || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  for (const { text, tone } of lines) {
+    const line = appendTerminalLine("", tone || "");
+    if (reducedMotion || skipBootRequested) {
+      line.textContent = text;
+      continue;
+    }
+    for (const character of text) {
+      if (skipBootRequested) {
+        line.textContent = text;
+        break;
+      }
+      line.textContent += character;
+      $("#commandOutput").scrollTop = $("#commandOutput").scrollHeight;
+      await sleep(12);
+    }
+    await sleep(90);
+  }
+  skip.hidden = true;
+  input.disabled = false;
+  submit.disabled = false;
+  booting = false;
+  input.focus();
+}
+
+$("#skipBoot").addEventListener("click", () => { skipBootRequested = true; });
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && booting) skipBootRequested = true;
+});
 
 navEl.addEventListener("click", (event) => {
   const button = event.target.closest("[data-task]");
   if (!button || button.disabled) return;
   state.current = Number(button.dataset.task);
+  state.started = true;
   notice = "";
   saveState();
   render();
@@ -815,7 +1063,7 @@ $("#commandForm").addEventListener("submit", (event) => {
   event.preventDefault();
   const input = $("#commandInput");
   executeCommand(input.value);
-  input.value = "";
+  if (!booting) input.value = "";
 });
 $("#soundToggle").addEventListener("click", () => {
   state.sound = !state.sound;
@@ -843,4 +1091,4 @@ $("#mainReward").addEventListener("click", (event) => {
 });
 
 render();
-renderBoot();
+runBootSequence();
