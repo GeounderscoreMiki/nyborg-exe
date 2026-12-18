@@ -143,12 +143,23 @@ p { line-height: 1.5; }
 }
 .braille-dot { width: 18px; height: 18px; border-radius: 50%; background: #183522; border: 1px solid #31533a; }
 .braille-dot.active { background: var(--green); border-color: var(--bright); box-shadow: 0 0 11px var(--green); }
-.network-wrap { width: 100%; overflow: hidden; }
+.network-wrap { position: relative; z-index: 7; width: 100%; overflow: hidden; }
 .network-svg { display: block; width: 100%; height: auto; max-height: 470px; }
 .network-edge { stroke: #28643a; stroke-width: 2; }
 .network-edge.selected { stroke: var(--bright); stroke-width: 4; filter: drop-shadow(0 0 4px var(--green)); }
 .network-edge.hint-edge { stroke: var(--red); stroke-dasharray: 6 5; stroke-width: 3; }
-.edge-label { fill: var(--bright); font: bold 13px "Courier New", monospace; paint-order: stroke; stroke: #07110b; stroke-width: 4px; stroke-linejoin: round; }
+.edge-label-bg { fill: #000; fill-opacity: 1; stroke: #000; stroke-width: 0; shape-rendering: crispEdges; }
+.edge-label {
+  fill: #fff;
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: 30px;
+  font-weight: 700;
+  text-rendering: geometricPrecision;
+  paint-order: normal;
+  stroke: none;
+  filter: none;
+  text-shadow: none;
+}
 .server { cursor: pointer; }
 .server circle { fill: #07110b; stroke: var(--dim); stroke-width: 2; }
 .server text { fill: var(--green); font: bold 14px "Courier New", monospace; text-anchor: middle; dominant-baseline: central; pointer-events: none; }

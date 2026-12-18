@@ -431,18 +431,92 @@ function networkSvg() {
   const outgoing = network.edges.filter((edge) => edge.from === current);
   const nodes = new Map();
   LEVELS.forEach((level, levelIndex) => level.forEach((name, index) => {
-    nodes.set(name, { x: LEVEL_X[levelIndex], y: 265 + (index - (level.length - 1) / 2) * 70 });
+    nodes.set(name, { x: LEVEL_X[levelIndex], y: 300 + (index - (level.length - 1) / 2) * 90 });
   }));
+  const labelBoxes = [];
+  const labelOverlaps = (box) =>
+    labelBoxes.some((placed) =>
+      box.x < placed.x + placed.width + 5 &&
+      box.x + box.width > placed.x - 5 &&
+      box.y < placed.y + placed.height + 5 &&
+      box.y + box.height > placed.y - 5
+    ) ||
+    [...nodes.values()].some((node) =>
+      box.x < node.x + 30 &&
+      box.x + box.width > node.x - 30 &&
+      box.y < node.y + 30 &&
+      box.y + box.height > node.y - 30
+    );
   const edges = network.edges.map((edge) => {
     const from = nodes.get(edge.from);
     const to = nodes.get(edge.to);
     const key = `${edge.from}>${edge.to}`;
     const enabled = outgoing.some((candidate) => candidate.to === edge.to);
     const midX = (from.x + to.x) / 2;
-    const midY = (from.y + to.y) / 2 - 7;
+    const midY = (from.y + to.y) / 2;
+    const dx = to.x - from.x;
+    const dy = to.y - from.y;
+    const distance = Math.hypot(dx, dy) || 1;
+    const normalX = -dy / distance;
+    const normalY = dx / distance;
+    let labelX = midX;
+    let labelY = midY;
+    const tangentX = dx / distance;
+    const tangentY = dy / distance;
+    const candidates = [];
+    for (const along of [-36, -18, 0, 18, 36]) {
+      for (const across of [-36, -18, 0, 18, 36]) {
+        candidates.push([
+          midX + tangentX * along + normalX * across,
+          midY + tangentY * along + normalY * across
+        ]);
+      }
+    }
+    const makeBox = (candidateX, candidateY) => ({
+      x: candidateX - 21,
+      y: candidateY - 17,
+      width: 42,
+      height: 34
+    });
+    let selectedCandidate = null;
+    let selectedBox = null;
+    for (const [candidateX, candidateY] of candidates) {
+      const box = makeBox(candidateX, candidateY);
+      if (!labelOverlaps(box)) {
+        selectedCandidate = [candidateX, candidateY];
+        selectedBox = box;
+        break;
+      }
+    }
+    if (!selectedCandidate) {
+      let lowestPenalty = Infinity;
+      for (const [candidateX, candidateY] of candidates) {
+        const box = makeBox(candidateX, candidateY);
+        const serverPenalty = [...nodes.values()].filter((node) =>
+          box.x < node.x + 30 && box.x + box.width > node.x - 30 &&
+          box.y < node.y + 30 && box.y + box.height > node.y - 30
+        ).length;
+        const labelPenalty = labelBoxes.filter((placed) =>
+          box.x < placed.x + placed.width + 2 &&
+          box.x + box.width > placed.x - 2 &&
+          box.y < placed.y + placed.height + 2 &&
+          box.y + box.height > placed.y - 2
+        ).length;
+        const penalty = serverPenalty * 10 + labelPenalty;
+        if (penalty < lowestPenalty) {
+          lowestPenalty = penalty;
+          selectedCandidate = [candidateX, candidateY];
+          selectedBox = box;
+        }
+      }
+    }
+    labelX = selectedCandidate[0];
+    labelY = selectedCandidate[1];
+    labelBoxes.push(selectedBox);
     return `<g aria-hidden="true">
       <line class="network-edge ${selected.has(key) ? "selected" : ""} ${hintSet.has(key) ? "hint-edge" : ""}" x1="${from.x + 17}" y1="${from.y}" x2="${to.x - 17}" y2="${to.y}"></line>
-      <text class="edge-label" x="${midX}" y="${midY}" text-anchor="middle">${edge.cost}</text>
+      <rect class="edge-label-bg" x="${labelX - 21}" y="${labelY - 17}" width="42" height="34" rx="3"></rect>
+      <text class="edge-label" x="${labelX}" y="${labelY}" dominant-baseline="central" text-anchor="middle">${edge.cost}</text>
     </g>`;
   }).join("");
   const serverNodes = LEVELS.flatMap((level) => level.map((name) => {
@@ -454,7 +528,7 @@ function networkSvg() {
       <circle cx="${x}" cy="${y}" r="17"></circle><text x="${x}" y="${y}">${name}</text>
     </g>`;
   })).join("");
-  return `<svg class="network-svg" viewBox="0 0 900 530" role="group" aria-label="Network map with 23 servers">${edges}${serverNodes}</svg>`;
+  return `<svg class="network-svg" viewBox="0 0 900 600" role="group" aria-label="Network map with 23 servers">${edges}${serverNodes}</svg>`;
 }
 
 function renderNetwork() {
