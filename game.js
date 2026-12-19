@@ -150,7 +150,7 @@ function generateNetwork(previousRoute = []) {
     let costIndex = 0;
     const edges = baseEdges.map((edge) => ({
       ...edge,
-      cost: edgeOn(edge, solution) ? routeCosts[costIndex++] : 3 + randomInt(10)
+      cost: edgeOn(edge, solution) ? routeCosts[costIndex++] : 8 + randomInt(5)
     }));
     const affordable = enumerateRoutes(edges).filter((route) => routeEnergy(route, edges) <= 30);
     if (
