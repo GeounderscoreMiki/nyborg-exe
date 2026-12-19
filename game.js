@@ -6,11 +6,11 @@ if (!CONFIG) throw new Error("NYBORG_CONFIG was not loaded. Check the relative c
 
 const STORAGE_KEY = "nyborg-exe-system-lockdown-v1";
 const LEVELS = [
-  ["S"], ["A", "B"], ["C", "D", "E"], ["F", "G", "H"],
-  ["I", "J", "K", "L"], ["M", "N", "O"], ["P", "Q", "R"],
-  ["T", "U", "V"], ["X"]
+  ["S"], ["A", "B"], ["C", "D"], ["E", "F"],
+  ["G", "H", "I", "J"], ["K", "L"], ["M", "N"],
+  ["O", "P"], ["X"]
 ];
-const LEVEL_X = LEVELS.map((_, i) => 55 + i * 98.75);
+const LEVEL_X = LEVELS.map((_, i) => 40 + i * 80);
 const $ = (selector) => document.querySelector(selector);
 const puzzleEl = $("#puzzle");
 const navEl = $("#missionNav");
@@ -96,22 +96,18 @@ function createMatrix(previous = "") {
   throw new Error("Unable to generate a distinct solvable security matrix.");
 }
 
-function positionInLevel(levelIndex, index) {
-  return (index + 0.5) / LEVELS[levelIndex].length;
-}
-
 function buildEdges() {
-  const edges = [];
-  for (let level = 0; level < LEVELS.length - 1; level++) {
-    for (let fromIndex = 0; fromIndex < LEVELS[level].length; fromIndex++) {
-      for (let toIndex = 0; toIndex < LEVELS[level + 1].length; toIndex++) {
-        if (Math.abs(positionInLevel(level, fromIndex) - positionInLevel(level + 1, toIndex)) <= 0.5) {
-          edges.push({ from: LEVELS[level][fromIndex], to: LEVELS[level + 1][toIndex], cost: 12 });
-        }
-      }
-    }
-  }
-  return edges;
+  const connections = [
+    ["S", "A"], ["S", "B"],
+    ["A", "C"], ["B", "D"],
+    ["C", "E"], ["D", "F"],
+    ["E", "G"], ["E", "H"], ["F", "I"], ["F", "J"],
+    ["G", "K"], ["H", "K"], ["I", "L"], ["J", "L"],
+    ["K", "M"], ["L", "N"],
+    ["M", "O"], ["N", "P"],
+    ["O", "X"], ["P", "X"]
+  ];
+  return connections.map(([from, to]) => ({ from, to, cost: 12 }));
 }
 
 function enumerateRoutes(edges) {
@@ -133,29 +129,36 @@ function enumerateRoutes(edges) {
 }
 
 function generateNetwork(previousRoute = []) {
+  const previousNetwork = Array.isArray(previousRoute) ? null : previousRoute;
+  const previousSolution = Array.isArray(previousRoute) ? previousRoute : previousNetwork?.solution || [];
+  const previousCosts = previousNetwork?.edges?.map((edge) => edge.cost).join(",") || "";
   const baseEdges = buildEdges();
   const routes = enumerateRoutes(baseEdges);
-  const previous = previousRoute.join(",");
+  const previous = previousSolution.join(",");
   let routeOptions = routes.filter((route) => route.join(",") !== previous);
   if (routeOptions.length === 0) routeOptions = routes;
   const solution = routeOptions[randomInt(routeOptions.length)];
   const routeCosts = shuffled([2, 2, 3, 3, 4, 4, 5, 7]);
   const edgeOn = (edge, route) => route.some((node, i) => node === edge.from && route[i + 1] === edge.to);
 
-  for (let attempt = 0; attempt < 100; attempt++) {
+  const routeEnergy = (route, edges) =>
+    route.slice(0, -1).reduce((sum, node, index) =>
+      sum + edges.find((edge) => edge.from === node && edge.to === route[index + 1]).cost, 0
+    );
+
+  for (let attempt = 0; attempt < 200; attempt++) {
     let costIndex = 0;
     const edges = baseEdges.map((edge) => ({
       ...edge,
       cost: edgeOn(edge, solution) ? routeCosts[costIndex++] : 3 + randomInt(10)
     }));
-    const affordable = enumerateRoutes(edges).filter((route) =>
-      route.reduce((sum, node, i) => {
-        if (!route[i + 1]) return sum;
-        return sum + edges.find((edge) => edge.from === node && edge.to === route[i + 1]).cost;
-      }, 0) <= 30
-    );
-    if (affordable.length === 1 && affordable[0].join(",") === solution.join(",")) {
-      return { edges, solution, route: ["S"], energy: 30, lastRoute: previousRoute };
+    const affordable = enumerateRoutes(edges).filter((route) => routeEnergy(route, edges) <= 30);
+    if (
+      affordable.length === 1 &&
+      affordable[0].join(",") === solution.join(",") &&
+      edges.map((edge) => edge.cost).join(",") !== previousCosts
+    ) {
+      return { edges, solution, route: ["S"], energy: 30, lastRoute: previousSolution };
     }
   }
 
@@ -163,16 +166,15 @@ function generateNetwork(previousRoute = []) {
     const index = solution.findIndex((node, i) => node === edge.from && solution[i + 1] === edge.to);
     return { ...edge, cost: index >= 0 ? routeCosts[index] : 12 };
   });
-  const verified = enumerateRoutes(safeEdges).filter((route) =>
-    route.reduce((sum, node, i) => {
-      if (!route[i + 1]) return sum;
-      return sum + safeEdges.find((edge) => edge.from === node && edge.to === route[i + 1]).cost;
-    }, 0) <= 30
-  );
-  if (verified.length !== 1 || verified[0].join(",") !== solution.join(",")) {
+  const verified = enumerateRoutes(safeEdges).filter((route) => routeEnergy(route, safeEdges) <= 30);
+  if (
+    verified.length !== 1 ||
+    verified[0].join(",") !== solution.join(",") ||
+    safeEdges.map((edge) => edge.cost).join(",") === previousCosts
+  ) {
     throw new Error("Generated network failed uniqueness validation.");
   }
-  return { edges: safeEdges, solution, route: ["S"], energy: 30, lastRoute: previousRoute };
+  return { edges: safeEdges, solution, route: ["S"], energy: 30, lastRoute: previousSolution };
 }
 
 function createMastermind(previousCode = "") {
@@ -221,15 +223,16 @@ function loadState() {
       noMotion: typeof parsed.noMotion === "boolean" ? parsed.noMotion : false,
       travelBugDiscovered: parsed.travelBugDiscovered === true
     };
-    if (isValidNetwork(parsed.network)) state.network = parsed.network;
+    const savedNetworkValid = isValidNetwork(parsed.network);
+    if (savedNetworkValid) state.network = parsed.network;
     if (isValidMatrix(parsed.matrix)) state.matrix = parsed.matrix;
     if (isValidMastermind(parsed.mastermind)) state.mastermind = parsed.mastermind;
     if (!state.completed.includes(state.current) && state.current > 0 && !state.completed.includes(state.current - 1)) state.current = 0;
-    if (Array.isArray(parsed.eggs) && parsed.eggs.includes("gps")) {
+    if ((Array.isArray(parsed.eggs) && parsed.eggs.includes("gps")) || (parsed.network && !savedNetworkValid)) {
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
       } catch (error) {
-        console.warn("Could not persist the GPS easter egg command migration.", error);
+        console.warn("Could not persist local progress migration.", error);
       }
     }
     return state;
@@ -246,11 +249,21 @@ function isValidNetwork(value) {
   if (value.edges.length !== expectedEdges.length || value.solution.length !== 9 || value.solution[0] !== "S" || value.solution.at(-1) !== "X" || value.route[0] !== "S") return false;
   if (value.edges.some((edge) => !edge || !validNodes.has(edge.from) || !validNodes.has(edge.to) || !Number.isInteger(edge.cost) || edge.cost < 2 || edge.cost > 12)) return false;
   if (expectedEdges.some((expected) => value.edges.filter((edge) => edge.from === expected.from && edge.to === expected.to).length !== 1)) return false;
+  const levelOf = new Map(LEVELS.flatMap((level, index) => level.map((node) => [node, index])));
+  if (value.edges.some((edge) => levelOf.get(edge.to) !== levelOf.get(edge.from) + 1)) return false;
+  if (value.edges.some((edge) => value.edges.filter((candidate) => candidate.from === edge.from).length > 2)) return false;
   const isConnected = (path) => path.every((node, index) => index === 0 || value.edges.some((edge) => edge.from === path[index - 1] && edge.to === node));
   if (!isConnected(value.solution) || !isConnected(value.route) || !value.solution.every((node) => validNodes.has(node)) || !value.route.every((node) => validNodes.has(node))) return false;
+  const routes = enumerateRoutes(value.edges);
+  if (routes.some((route) => route.length !== 9)) return false;
+  if (new Set(routes.flat()).size !== validNodes.size) return false;
+  const solutionCost = value.solution.slice(0, -1).reduce((sum, node, index) =>
+    sum + value.edges.find((edge) => edge.from === node && edge.to === value.solution[index + 1]).cost, 0
+  );
+  if (solutionCost !== 30) return false;
   const spent = value.route.slice(1).reduce((sum, node, index) => sum + value.edges.find((edge) => edge.from === value.route[index] && edge.to === node).cost, 0);
   if (!Number.isInteger(value.energy) || value.energy < 0 || value.energy > 30 || value.energy !== 30 - spent) return false;
-  const affordable = enumerateRoutes(value.edges).filter((route) =>
+  const affordable = routes.filter((route) =>
     route.reduce((sum, node, index) => index === route.length - 1 ? sum : sum + value.edges.find((edge) => edge.from === node && edge.to === route[index + 1]).cost, 0) <= 30
   );
   return affordable.length === 1 && affordable[0].join(",") === value.solution.join(",");
@@ -442,22 +455,62 @@ function networkSvg() {
   const outgoing = network.edges.filter((edge) => edge.from === current);
   const nodes = new Map();
   LEVELS.forEach((level, levelIndex) => level.forEach((name, index) => {
-    nodes.set(name, { x: LEVEL_X[levelIndex], y: 300 + (index - (level.length - 1) / 2) * 90 });
+    const y = level.length === 4 ? [140, 286, 434, 580][index]
+      : level.length === 2 ? [260, 460][index]
+        : 360;
+    nodes.set(name, { x: LEVEL_X[levelIndex], y });
   }));
   const labelBoxes = [];
-  const labelOverlaps = (box) =>
-    labelBoxes.some((placed) =>
+  const pointInRect = (x, y, box, padding = 0) =>
+    x >= box.x - padding && x <= box.x + box.width + padding &&
+    y >= box.y - padding && y <= box.y + box.height + padding;
+  const orientation = (ax, ay, bx, by, cx, cy) =>
+    (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+  const segmentsIntersect = (ax, ay, bx, by, cx, cy, dx, dy) => {
+    const abC = orientation(ax, ay, bx, by, cx, cy);
+    const abD = orientation(ax, ay, bx, by, dx, dy);
+    const cdA = orientation(cx, cy, dx, dy, ax, ay);
+    const cdB = orientation(cx, cy, dx, dy, bx, by);
+    const epsilon = 0.001;
+    const straddles = (first, second) =>
+      (first <= epsilon && second >= -epsilon) ||
+      (first >= -epsilon && second <= epsilon);
+    if (straddles(abC, abD) && straddles(cdA, cdB)) return true;
+    return false;
+  };
+  const segmentIntersectsRect = (ax, ay, bx, by, box, padding = 0) => {
+    const x1 = box.x - padding;
+    const y1 = box.y - padding;
+    const x2 = box.x + box.width + padding;
+    const y2 = box.y + box.height + padding;
+    if (pointInRect(ax, ay, box, padding) || pointInRect(bx, by, box, padding)) return true;
+    return segmentsIntersect(ax, ay, bx, by, x1, y1, x2, y1) ||
+      segmentsIntersect(ax, ay, bx, by, x2, y1, x2, y2) ||
+      segmentsIntersect(ax, ay, bx, by, x2, y2, x1, y2) ||
+      segmentsIntersect(ax, ay, bx, by, x1, y2, x1, y1);
+  };
+  const labelOverlaps = (box, ownEdge) => {
+    if (labelBoxes.some((placed) =>
       box.x < placed.x + placed.width + 5 &&
       box.x + box.width > placed.x - 5 &&
       box.y < placed.y + placed.height + 5 &&
       box.y + box.height > placed.y - 5
-    ) ||
-    [...nodes.values()].some((node) =>
+    )) return true;
+    if ([...nodes.values()].some((node) =>
       box.x < node.x + 30 &&
       box.x + box.width > node.x - 30 &&
       box.y < node.y + 30 &&
       box.y + box.height > node.y - 30
-    );
+    )) return true;
+    return network.edges.some((edge) => {
+      if (`${edge.from}>${edge.to}` === ownEdge) return false;
+      const from = nodes.get(edge.from);
+      const to = nodes.get(edge.to);
+      return segmentIntersectsRect(
+        from.x + 24, from.y, to.x - 24, to.y, box, 4
+      );
+    });
+  };
   const edges = network.edges.map((edge) => {
     const from = nodes.get(edge.from);
     const to = nodes.get(edge.to);
@@ -475,8 +528,8 @@ function networkSvg() {
     const tangentX = dx / distance;
     const tangentY = dy / distance;
     const candidates = [];
-    for (const along of [-36, -18, 0, 18, 36]) {
-      for (const across of [-36, -18, 0, 18, 36]) {
+    for (const along of [-96, -72, -48, -24, 0, 24, 48, 72, 96]) {
+      for (const across of [-96, -72, -48, -24, 0, 24, 48, 72, 96]) {
         candidates.push([
           midX + tangentX * along + normalX * across,
           midY + tangentY * along + normalY * across
@@ -484,49 +537,33 @@ function networkSvg() {
       }
     }
     const makeBox = (candidateX, candidateY) => ({
-      x: candidateX - 21,
-      y: candidateY - 17,
-      width: 42,
-      height: 34
+      x: candidateX - 23,
+      y: candidateY - 18,
+      width: 46,
+      height: 36
     });
     let selectedCandidate = null;
     let selectedBox = null;
     for (const [candidateX, candidateY] of candidates) {
       const box = makeBox(candidateX, candidateY);
-      if (!labelOverlaps(box)) {
+      if (box.x < 0 || box.y < 0 || box.x + box.width > 720 || box.y + box.height > 720) continue;
+      if (!labelOverlaps(box, key)) {
         selectedCandidate = [candidateX, candidateY];
         selectedBox = box;
         break;
       }
     }
     if (!selectedCandidate) {
-      let lowestPenalty = Infinity;
-      for (const [candidateX, candidateY] of candidates) {
-        const box = makeBox(candidateX, candidateY);
-        const serverPenalty = [...nodes.values()].filter((node) =>
-          box.x < node.x + 30 && box.x + box.width > node.x - 30 &&
-          box.y < node.y + 30 && box.y + box.height > node.y - 30
-        ).length;
-        const labelPenalty = labelBoxes.filter((placed) =>
-          box.x < placed.x + placed.width + 2 &&
-          box.x + box.width > placed.x - 2 &&
-          box.y < placed.y + placed.height + 2 &&
-          box.y + box.height > placed.y - 2
-        ).length;
-        const penalty = serverPenalty * 10 + labelPenalty;
-        if (penalty < lowestPenalty) {
-          lowestPenalty = penalty;
-          selectedCandidate = [candidateX, candidateY];
-          selectedBox = box;
-        }
-      }
+      const fallbackBox = makeBox(midX, midY);
+      selectedCandidate = [midX, midY];
+      selectedBox = fallbackBox;
     }
     labelX = selectedCandidate[0];
     labelY = selectedCandidate[1];
     labelBoxes.push(selectedBox);
     return `<g aria-hidden="true">
-      <line class="network-edge ${selected.has(key) ? "selected" : ""} ${hintSet.has(key) ? "hint-edge" : ""}" x1="${from.x + 17}" y1="${from.y}" x2="${to.x - 17}" y2="${to.y}"></line>
-      <rect class="edge-label-bg" x="${labelX - 21}" y="${labelY - 17}" width="42" height="34" rx="3"></rect>
+      <line class="network-edge ${selected.has(key) ? "selected" : ""} ${hintSet.has(key) ? "hint-edge" : ""}" x1="${from.x + 24}" y1="${from.y}" x2="${to.x - 24}" y2="${to.y}"></line>
+      <rect class="edge-label-bg" x="${labelX - 23}" y="${labelY - 18}" width="46" height="36" rx="3"></rect>
       <text class="edge-label" x="${labelX}" y="${labelY}" dominant-baseline="central" text-anchor="middle">${edge.cost}</text>
     </g>`;
   }).join("");
@@ -535,11 +572,16 @@ function networkSvg() {
     const enabled = outgoing.some((edge) => edge.to === name);
     const visited = network.route.includes(name);
     const currentClass = name === current ? "current" : "";
-    return `<g class="server ${currentClass} ${visited ? "visited" : ""}" data-node="${name}" role="button" aria-label="${name}${enabled ? ", available connection" : ""}" aria-disabled="${!enabled}" tabindex="${enabled ? "0" : "-1"}">
-      <circle cx="${x}" cy="${y}" r="17"></circle><text x="${x}" y="${y}">${name}</text>
+    const nodeName = name === "S" ? "START" : name === "X" ? "CORE" : "";
+    const accessibleName = nodeName || `Security server ${LEVELS.flat().indexOf(name) + 1}`;
+    return `<g class="server ${currentClass} ${visited ? "visited" : ""}" data-node="${name}" role="button" aria-label="${accessibleName}${enabled ? ", available connection" : ""}" aria-disabled="${!enabled}" tabindex="${enabled ? "0" : "-1"}">
+      ${currentClass ? `<circle class="current-ring" cx="${x}" cy="${y}" r="32"></circle>` : ""}
+      <circle class="server-hit-area" cx="${x}" cy="${y}" r="50"></circle>
+      <circle class="server-node" cx="${x}" cy="${y}" r="24"></circle>
+      ${nodeName ? `<text class="server-label" x="${x}" y="${y + 53}" text-anchor="middle">${nodeName}</text>` : ""}
     </g>`;
   })).join("");
-  return `<svg class="network-svg" viewBox="0 0 900 600" role="group" aria-label="Network map with 23 servers">${edges}${serverNodes}</svg>`;
+  return `<svg class="network-svg" viewBox="0 0 720 720" role="group" aria-label="Network map with 18 servers">${edges}${serverNodes}</svg>`;
 }
 
 function renderNetwork() {
@@ -553,7 +595,7 @@ function renderNetwork() {
   }
   const dynamicHint = `Fem forkerte forbindelser er markeret med røde, stiplede linjer.${distanceMarkup}`;
   puzzleEl.innerHTML = `${challengeHeader(2)}
-    <div class="network-stats"><span>CURRENT SERVER: ${current}</span><span>ENERGY REMAINING: ${network.energy}/30</span><span>SERVERS: 23</span></div>
+    <div class="network-stats"><span>CURRENT SERVER: ${current === "S" ? "START" : current === "X" ? "CORE" : "ACTIVE"}</span><span>ENERGY REMAINING: ${network.energy}/30</span><span>SERVERS: 18</span></div>
     <div class="network-wrap">${networkSvg()}</div>
     ${solved ? '<p class="success">CORE REACHED · SYSTEM ACCESS GRANTED</p>' : ""}
     ${actionMarkup(2)}${hintMarkup(2, dynamicHint)}`;
@@ -767,7 +809,7 @@ function setKeypadDigit(key) {
 
 function resetTask(index) {
   state.hints[index] = 0;
-  if (index === 2) state.network = generateNetwork(state.network.solution);
+  if (index === 2) state.network = generateNetwork(state.network);
   if (index === 3) state.matrix = createMatrix(state.matrix.start.join(""));
   if (index === 4) state.mastermind = createMastermind(state.mastermind.code);
   if (index < 2) setNotice("TASK RESET — COMPLETED SECURITY LAYERS REMAIN UNCHANGED");

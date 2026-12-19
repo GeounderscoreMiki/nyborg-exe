@@ -144,7 +144,7 @@ p { line-height: 1.5; }
 .braille-dot { width: 18px; height: 18px; border-radius: 50%; background: #183522; border: 1px solid #31533a; }
 .braille-dot.active { background: var(--green); border-color: var(--bright); box-shadow: 0 0 11px var(--green); }
 .network-wrap { position: relative; z-index: 7; width: 100%; overflow: hidden; }
-.network-svg { display: block; width: 100%; height: auto; max-height: 470px; }
+.network-svg { display: block; width: 100%; height: auto; max-height: 620px; }
 .network-edge { stroke: #28643a; stroke-width: 2; }
 .network-edge.selected { stroke: var(--bright); stroke-width: 4; filter: drop-shadow(0 0 4px var(--green)); }
 .network-edge.hint-edge { stroke: var(--red); stroke-dasharray: 6 5; stroke-width: 3; }
@@ -152,7 +152,7 @@ p { line-height: 1.5; }
 .edge-label {
   fill: #fff;
   font-family: Arial, Helvetica, sans-serif;
-  font-size: 30px;
+  font-size: 34px;
   font-weight: 700;
   text-rendering: geometricPrecision;
   paint-order: normal;
@@ -161,9 +161,11 @@ p { line-height: 1.5; }
   text-shadow: none;
 }
 .server { cursor: pointer; }
-.server circle { fill: #07110b; stroke: var(--dim); stroke-width: 2; }
-.server text { fill: var(--green); font: bold 14px "Courier New", monospace; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
-.server.current circle, .server.visited circle { fill: #174b28; stroke: var(--bright); filter: drop-shadow(0 0 5px var(--green)); }
+.server-hit-area { fill: transparent; stroke: none; pointer-events: all; }
+.server-node { fill: #07110b; stroke: var(--dim); stroke-width: 3; }
+.server-label { fill: var(--bright); font: bold 26px Arial, Helvetica, sans-serif; dominant-baseline: central; pointer-events: none; }
+.current-ring { fill: none; stroke: var(--green); stroke-width: 5; filter: drop-shadow(0 0 7px var(--green)); }
+.server.current .server-node, .server.visited .server-node { fill: #174b28; stroke: var(--bright); }
 .server:focus circle { stroke: white; stroke-width: 3; }
 .network-stats { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; color: var(--bright); }
 .matrix { display: grid; grid-template-columns: repeat(4, minmax(44px, 66px)); gap: 8px; justify-content: center; margin: 18px auto; }
