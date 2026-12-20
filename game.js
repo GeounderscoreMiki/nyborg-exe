@@ -6,11 +6,26 @@ if (!CONFIG) throw new Error("NYBORG_CONFIG was not loaded. Check the relative c
 
 const STORAGE_KEY = "nyborg-exe-system-lockdown-v1";
 const LEVELS = [
-  ["S"], ["A", "B"], ["C", "D"], ["E", "F"],
-  ["G", "H", "I", "J"], ["K", "L"], ["M", "N"],
-  ["O", "P"], ["X"]
+  ["S"], ["A", "B"], ["C", "D", "E"], ["F", "G", "H"],
+  ["I", "J", "K"], ["L", "M", "N"], ["O", "P", "Q"],
+  ["R", "T"], ["X"]
 ];
 const LEVEL_X = LEVELS.map((_, i) => 40 + i * 80);
+const LEVEL_Y = [
+  [650], [460, 840], [300, 650, 1000], [200, 650, 1100],
+  [100, 650, 1200], [200, 650, 1100], [300, 650, 1000],
+  [460, 840], [650]
+];
+const NETWORK_LINKS = [
+  [[0, 0, .5], [0, 1, .5]],
+  [[0, 0, .5], [0, 1, .5], [1, 1, .5], [1, 2, .5]],
+  [[0, 0, .5], [0, 1, .62], [1, 0, .59], [1, 1, .5], [1, 2, .59], [2, 1, .62], [2, 2, .5]],
+  [[0, 0, .5], [0, 1, .63], [1, 0, .6], [1, 1, .5], [1, 2, .6], [2, 1, .63], [2, 2, .5]],
+  [[0, 0, .5], [0, 1, .4], [1, 0, .37], [1, 1, .5], [1, 2, .37], [2, 1, .4], [2, 2, .5]],
+  [[0, 0, .5], [0, 1, .41], [1, 0, .38], [1, 1, .5], [1, 2, .38], [2, 1, .41], [2, 2, .5]],
+  [[0, 0, .5], [1, 0, .5], [1, 1, .5], [2, 1, .5]],
+  [[0, 0, .5], [1, 0, .5]]
+];
 const $ = (selector) => document.querySelector(selector);
 const puzzleEl = $("#puzzle");
 const navEl = $("#missionNav");
@@ -97,17 +112,9 @@ function createMatrix(previous = "") {
 }
 
 function buildEdges() {
-  const connections = [
-    ["S", "A"], ["S", "B"],
-    ["A", "C"], ["B", "D"],
-    ["C", "E"], ["D", "F"],
-    ["E", "G"], ["E", "H"], ["F", "I"], ["F", "J"],
-    ["G", "K"], ["H", "K"], ["I", "L"], ["J", "L"],
-    ["K", "M"], ["L", "N"],
-    ["M", "O"], ["N", "P"],
-    ["O", "X"], ["P", "X"]
-  ];
-  return connections.map(([from, to]) => ({ from, to, cost: 12 }));
+  return NETWORK_LINKS.flatMap((links, level) =>
+    links.map(([from, to]) => ({ from: LEVELS[level][from], to: LEVELS[level + 1][to], cost: 12 }))
+  );
 }
 
 function enumerateRoutes(edges) {
@@ -150,7 +157,7 @@ function generateNetwork(previousRoute = []) {
     let costIndex = 0;
     const edges = baseEdges.map((edge) => ({
       ...edge,
-      cost: edgeOn(edge, solution) ? routeCosts[costIndex++] : 8 + randomInt(5)
+      cost: edgeOn(edge, solution) ? routeCosts[costIndex++] : 2 + randomInt(11)
     }));
     const affordable = enumerateRoutes(edges).filter((route) => routeEnergy(route, edges) <= 30);
     if (
@@ -158,7 +165,8 @@ function generateNetwork(previousRoute = []) {
       affordable[0].join(",") === solution.join(",") &&
       edges.map((edge) => edge.cost).join(",") !== previousCosts
     ) {
-      return { edges, solution, route: ["S"], energy: 30, lastRoute: previousSolution };
+      const network = { edges, solution, route: ["S"], energy: 30, lastRoute: previousSolution };
+      if (isValidNetwork(network)) return network;
     }
   }
 
@@ -174,7 +182,9 @@ function generateNetwork(previousRoute = []) {
   ) {
     throw new Error("Generated network failed uniqueness validation.");
   }
-  return { edges: safeEdges, solution, route: ["S"], energy: 30, lastRoute: previousSolution };
+  const network = { edges: safeEdges, solution, route: ["S"], energy: 30, lastRoute: previousSolution };
+  if (!isValidNetwork(network)) throw new Error("Generated network failed structural validation.");
+  return network;
 }
 
 function createMastermind(previousCode = "") {
@@ -228,7 +238,7 @@ function loadState() {
     if (isValidMatrix(parsed.matrix)) state.matrix = parsed.matrix;
     if (isValidMastermind(parsed.mastermind)) state.mastermind = parsed.mastermind;
     if (!state.completed.includes(state.current) && state.current > 0 && !state.completed.includes(state.current - 1)) state.current = 0;
-    if ((Array.isArray(parsed.eggs) && parsed.eggs.includes("gps")) || (parsed.network && !savedNetworkValid)) {
+    if ((Array.isArray(parsed.eggs) && parsed.eggs.includes("gps")) || !savedNetworkValid) {
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
       } catch (error) {
@@ -251,7 +261,6 @@ function isValidNetwork(value) {
   if (expectedEdges.some((expected) => value.edges.filter((edge) => edge.from === expected.from && edge.to === expected.to).length !== 1)) return false;
   const levelOf = new Map(LEVELS.flatMap((level, index) => level.map((node) => [node, index])));
   if (value.edges.some((edge) => levelOf.get(edge.to) !== levelOf.get(edge.from) + 1)) return false;
-  if (value.edges.some((edge) => value.edges.filter((candidate) => candidate.from === edge.from).length > 2)) return false;
   const isConnected = (path) => path.every((node, index) => index === 0 || value.edges.some((edge) => edge.from === path[index - 1] && edge.to === node));
   if (!isConnected(value.solution) || !isConnected(value.route) || !value.solution.every((node) => validNodes.has(node)) || !value.route.every((node) => validNodes.has(node))) return false;
   const routes = enumerateRoutes(value.edges);
@@ -432,17 +441,6 @@ function routeCost(from, to, network = state.network) {
   return network.edges.find((edge) => edge.from === from && edge.to === to)?.cost;
 }
 
-function networkShortestToCore() {
-  const distance = { X: 0 };
-  for (let level = LEVELS.length - 2; level >= 0; level--) {
-    for (const node of LEVELS[level]) {
-      const options = state.network.edges.filter((edge) => edge.from === node && distance[edge.to] !== undefined);
-      if (options.length) distance[node] = Math.min(...options.map((edge) => edge.cost + distance[edge.to]));
-    }
-  }
-  return distance;
-}
-
 function networkSvg() {
   const network = state.network;
   const current = network.route.at(-1);
@@ -455,147 +453,54 @@ function networkSvg() {
   const outgoing = network.edges.filter((edge) => edge.from === current);
   const nodes = new Map();
   LEVELS.forEach((level, levelIndex) => level.forEach((name, index) => {
-    const y = level.length === 4 ? [140, 286, 434, 580][index]
-      : level.length === 2 ? [260, 460][index]
-        : 360;
-    nodes.set(name, { x: LEVEL_X[levelIndex], y });
+    nodes.set(name, { x: LEVEL_X[levelIndex], y: LEVEL_Y[levelIndex][index] });
   }));
-  const labelBoxes = [];
-  const pointInRect = (x, y, box, padding = 0) =>
-    x >= box.x - padding && x <= box.x + box.width + padding &&
-    y >= box.y - padding && y <= box.y + box.height + padding;
-  const orientation = (ax, ay, bx, by, cx, cy) =>
-    (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
-  const segmentsIntersect = (ax, ay, bx, by, cx, cy, dx, dy) => {
-    const abC = orientation(ax, ay, bx, by, cx, cy);
-    const abD = orientation(ax, ay, bx, by, dx, dy);
-    const cdA = orientation(cx, cy, dx, dy, ax, ay);
-    const cdB = orientation(cx, cy, dx, dy, bx, by);
-    const epsilon = 0.001;
-    const straddles = (first, second) =>
-      (first <= epsilon && second >= -epsilon) ||
-      (first >= -epsilon && second <= epsilon);
-    if (straddles(abC, abD) && straddles(cdA, cdB)) return true;
-    return false;
-  };
-  const segmentIntersectsRect = (ax, ay, bx, by, box, padding = 0) => {
-    const x1 = box.x - padding;
-    const y1 = box.y - padding;
-    const x2 = box.x + box.width + padding;
-    const y2 = box.y + box.height + padding;
-    if (pointInRect(ax, ay, box, padding) || pointInRect(bx, by, box, padding)) return true;
-    return segmentsIntersect(ax, ay, bx, by, x1, y1, x2, y1) ||
-      segmentsIntersect(ax, ay, bx, by, x2, y1, x2, y2) ||
-      segmentsIntersect(ax, ay, bx, by, x2, y2, x1, y2) ||
-      segmentsIntersect(ax, ay, bx, by, x1, y2, x1, y1);
-  };
-  const labelOverlaps = (box, ownEdge) => {
-    if (labelBoxes.some((placed) =>
-      box.x < placed.x + placed.width + 5 &&
-      box.x + box.width > placed.x - 5 &&
-      box.y < placed.y + placed.height + 5 &&
-      box.y + box.height > placed.y - 5
-    )) return true;
-    if ([...nodes.values()].some((node) =>
-      box.x < node.x + 30 &&
-      box.x + box.width > node.x - 30 &&
-      box.y < node.y + 30 &&
-      box.y + box.height > node.y - 30
-    )) return true;
-    return network.edges.some((edge) => {
-      if (`${edge.from}>${edge.to}` === ownEdge) return false;
-      const from = nodes.get(edge.from);
-      const to = nodes.get(edge.to);
-      return segmentIntersectsRect(
-        from.x + 24, from.y, to.x - 24, to.y, box, 4
-      );
-    });
-  };
+  // Fixed positions keep every price on its line, clear of the other lines and nodes.
+  const labelPositions = new Map(NETWORK_LINKS.flatMap((links, level) =>
+    links.map(([from, to, position]) => [`${LEVELS[level][from]}>${LEVELS[level + 1][to]}`, position])
+  ));
   const edges = network.edges.map((edge) => {
     const from = nodes.get(edge.from);
     const to = nodes.get(edge.to);
     const key = `${edge.from}>${edge.to}`;
-    const enabled = outgoing.some((candidate) => candidate.to === edge.to);
-    const midX = (from.x + to.x) / 2;
-    const midY = (from.y + to.y) / 2;
-    const dx = to.x - from.x;
-    const dy = to.y - from.y;
-    const distance = Math.hypot(dx, dy) || 1;
-    const normalX = -dy / distance;
-    const normalY = dx / distance;
-    let labelX = midX;
-    let labelY = midY;
-    const tangentX = dx / distance;
-    const tangentY = dy / distance;
-    const candidates = [];
-    for (const along of [-96, -72, -48, -24, 0, 24, 48, 72, 96]) {
-      for (const across of [-96, -72, -48, -24, 0, 24, 48, 72, 96]) {
-        candidates.push([
-          midX + tangentX * along + normalX * across,
-          midY + tangentY * along + normalY * across
-        ]);
-      }
-    }
-    const makeBox = (candidateX, candidateY) => ({
-      x: candidateX - 23,
-      y: candidateY - 18,
-      width: 46,
-      height: 36
-    });
-    let selectedCandidate = null;
-    let selectedBox = null;
-    for (const [candidateX, candidateY] of candidates) {
-      const box = makeBox(candidateX, candidateY);
-      if (box.x < 0 || box.y < 0 || box.x + box.width > 720 || box.y + box.height > 720) continue;
-      if (!labelOverlaps(box, key)) {
-        selectedCandidate = [candidateX, candidateY];
-        selectedBox = box;
-        break;
-      }
-    }
-    if (!selectedCandidate) {
-      const fallbackBox = makeBox(midX, midY);
-      selectedCandidate = [midX, midY];
-      selectedBox = fallbackBox;
-    }
-    labelX = selectedCandidate[0];
-    labelY = selectedCandidate[1];
-    labelBoxes.push(selectedBox);
+    return `<line class="network-edge ${selected.has(key) ? "selected" : ""} ${hintSet.has(key) ? "hint-edge" : ""}" x1="${from.x}" y1="${from.y}" x2="${to.x}" y2="${to.y}"></line>`;
+  }).join("");
+  const labels = network.edges.map((edge) => {
+    const from = nodes.get(edge.from);
+    const to = nodes.get(edge.to);
+    const position = labelPositions.get(`${edge.from}>${edge.to}`);
+    const x = from.x + (to.x - from.x) * position;
+    const y = from.y + (to.y - from.y) * position;
     return `<g aria-hidden="true">
-      <line class="network-edge ${selected.has(key) ? "selected" : ""} ${hintSet.has(key) ? "hint-edge" : ""}" x1="${from.x + 24}" y1="${from.y}" x2="${to.x - 24}" y2="${to.y}"></line>
-      <rect class="edge-label-bg" x="${labelX - 23}" y="${labelY - 18}" width="46" height="36" rx="3"></rect>
-      <text class="edge-label" x="${labelX}" y="${labelY}" dominant-baseline="central" text-anchor="middle">${edge.cost}</text>
+      <rect class="edge-label-bg" x="${x - 20}" y="${y - 19}" width="40" height="38" rx="2"></rect>
+      <text class="edge-label" x="${x}" y="${y}" dominant-baseline="central" text-anchor="middle">${edge.cost}</text>
     </g>`;
   }).join("");
   const serverNodes = LEVELS.flatMap((level) => level.map((name) => {
     const { x, y } = nodes.get(name);
-    const enabled = outgoing.some((edge) => edge.to === name);
+    const connection = outgoing.find((edge) => edge.to === name);
+    const enabled = Boolean(connection);
     const visited = network.route.includes(name);
     const currentClass = name === current ? "current" : "";
     const nodeName = name === "S" ? "START" : name === "X" ? "CORE" : "";
     const accessibleName = nodeName || `Security server ${LEVELS.flat().indexOf(name) + 1}`;
-    return `<g class="server ${currentClass} ${visited ? "visited" : ""}" data-node="${name}" role="button" aria-label="${accessibleName}${enabled ? ", available connection" : ""}" aria-disabled="${!enabled}" tabindex="${enabled ? "0" : "-1"}">
-      ${currentClass ? `<circle class="current-ring" cx="${x}" cy="${y}" r="32"></circle>` : ""}
-      <circle class="server-hit-area" cx="${x}" cy="${y}" r="50"></circle>
-      <circle class="server-node" cx="${x}" cy="${y}" r="24"></circle>
-      ${nodeName ? `<text class="server-label" x="${x}" y="${y + 53}" text-anchor="middle">${nodeName}</text>` : ""}
+    return `<g class="server ${currentClass} ${visited ? "visited" : ""}" data-node="${name}" role="button" aria-label="${accessibleName}${enabled ? `, available connection, energy cost ${connection.cost}` : ""}" aria-disabled="${!enabled}" tabindex="${enabled ? "0" : "-1"}">
+      ${currentClass ? `<circle class="current-ring" cx="${x}" cy="${y}" r="25"></circle>` : ""}
+      <circle class="server-hit-area" cx="${x}" cy="${y}" r="58"></circle>
+      <circle class="server-node" cx="${x}" cy="${y}" r="17"></circle>
+      ${nodeName ? `<text class="server-label" x="${x}" y="${y + 49}" text-anchor="middle">${nodeName}</text>` : ""}
     </g>`;
   })).join("");
-  return `<svg class="network-svg" viewBox="0 0 720 720" role="group" aria-label="Network map with 18 servers">${edges}${serverNodes}</svg>`;
+  return `<svg class="network-svg" viewBox="0 0 720 1300" role="group" aria-label="Network map with 21 servers"><g aria-hidden="true">${edges}${labels}</g>${serverNodes}</svg>`;
 }
 
 function renderNetwork() {
   const network = state.network;
   const current = network.route.at(-1);
   const solved = state.completed.includes(2);
-  let distanceMarkup = "";
-  if (state.hints[2] > 1) {
-    const distance = networkShortestToCore();
-    distanceMarkup = `<span class="dim"><br>LOWEST REMAINING ENERGY TO CORE:<br>${Object.entries(distance).map(([node, cost]) => `${node}: ${cost}`).join(" · ")}</span>`;
-  }
-  const dynamicHint = `Fem forkerte forbindelser er markeret med røde, stiplede linjer.${distanceMarkup}`;
+  const dynamicHint = "Fem forkerte forbindelser er markeret med røde, stiplede linjer.";
   puzzleEl.innerHTML = `${challengeHeader(2)}
-    <div class="network-stats"><span>CURRENT SERVER: ${current === "S" ? "START" : current === "X" ? "CORE" : "ACTIVE"}</span><span>ENERGY REMAINING: ${network.energy}/30</span><span>SERVERS: 18</span></div>
+    <div class="network-stats"><span>CURRENT SERVER: ${current === "S" ? "START" : current === "X" ? "CORE" : "ACTIVE"}</span><span>ENERGY REMAINING: ${network.energy}/30</span><span>SERVERS: 21</span></div>
     <div class="network-wrap">${networkSvg()}</div>
     ${solved ? '<p class="success">CORE REACHED · SYSTEM ACCESS GRANTED</p>' : ""}
     ${actionMarkup(2)}${hintMarkup(2, dynamicHint)}`;
@@ -682,10 +587,6 @@ function render() {
 }
 
 function hintText(index, hintIndex) {
-  if (index === 2 && hintIndex === 1) {
-    const distance = networkShortestToCore();
-    return `${PUZZLES[index].hints[hintIndex]} ${Object.entries(distance).map(([node, cost]) => `${node}: ${cost}`).join(" · ")}`;
-  }
   if (index === 2 && hintIndex === 2) {
     return "Fem forbindelser, der ikke indgår i løsningsruten, er markeret med røde, stiplede linjer.";
   }
