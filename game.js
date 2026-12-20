@@ -538,7 +538,10 @@ function renderMastermind() {
     `<input class="master-digit" data-digit="${index}" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" value="${digit}" aria-label="Digit ${index + 1} of 6">`
   ).join("");
   const history = game.attempts.length
-    ? game.attempts.map((attempt) => `<div class="attempt"><span>${attempt.guess.split("").join(" ")}</span>${indicatorMarkup(attempt.guess, game.code)}</div>`).join("")
+    ? game.attempts.map((attempt, index) => ({ attempt, number: index + 1 }))
+      .reverse()
+      .map(({ attempt, number }) => `<div class="attempt"><span>#${number} · ${attempt.guess.split("").join(" ")}</span>${indicatorMarkup(attempt.guess, game.code)}</div>`)
+      .join("")
     : '<p class="dim">NO ATTEMPTS YET</p>';
   const revealed = game.code.split("").map((digit, index) => index === 1 || index === 4 ? digit : "_").join(" ");
   const dynamicHint = `Systemet har genskabt en del af adgangskoden: <span class="hint-code">${revealed}</span>`;
